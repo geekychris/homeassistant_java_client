@@ -315,3 +315,15 @@ This project is licensed under the Apache License 2.0 - see the LICENSE file for
 
 Built with ❤️ for the Home Assistant community.
 
+
+## Running the live integration test
+
+`LocalRealTest` talks to a real Home Assistant. It reads `HA_URL` (optional) and `HA_TOKEN`
+from the environment and is skipped when `HA_TOKEN` is unset, so `mvn test` works without HA.
+See `.env.example` for placeholders:
+
+```bash
+export HA_URL=http://homeassistant.local:8123
+export HA_TOKEN=<your-long-lived-access-token>
+mvn test -Dtest=LocalRealTest
+```

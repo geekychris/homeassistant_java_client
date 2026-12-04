@@ -1,0 +1,4 @@
+.mvn-repo/
+target/
+.env
+*.local.env
