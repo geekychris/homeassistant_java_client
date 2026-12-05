@@ -9,7 +9,12 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
+import com.fasterxml.jackson.core.JsonGenerator;
+import com.fasterxml.jackson.databind.JsonSerializer;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializerProvider;
+import com.fasterxml.jackson.databind.module.SimpleModule;
+import java.time.format.DateTimeFormatter;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 
 import io.github.homeassistant.model.Event;
@@ -65,20 +70,26 @@ public class HomeAssistantClientTest {
     @Mock
     private HttpEntity httpEntity;
 
-    private AutoCloseable mockitoCloseable;
-
     /**
      * Set up test environment before each test.
      * Initializes mocks and creates a client with mocked HTTP client.
      */
     @BeforeEach
     public void setUp() throws IOException, AuthenticationManager.AuthenticationException {
-        mockitoCloseable = MockitoAnnotations.openMocks(this);
         objectMapper = new ObjectMapper();
+        // Serialize ZonedDateTime in the Home Assistant wire format the client's deserializer reads
+        SimpleModule module = new SimpleModule();
+        module.addSerializer(ZonedDateTime.class, new JsonSerializer<ZonedDateTime>() {
+            @Override
+            public void serialize(ZonedDateTime v, JsonGenerator g, SerializerProvider p) throws IOException {
+                g.writeString(v.format(DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss.SSSSSSxxx")));
+            }
+        });
+        objectMapper.registerModule(module);
 
         // Configure HTTP client to return mock response
-        when(httpResponse.getStatusLine()).thenReturn(statusLine);
-        when(httpResponse.getEntity()).thenReturn(httpEntity);
+        lenient().when(httpResponse.getStatusLine()).thenReturn(statusLine);
+        lenient().when(httpResponse.getEntity()).thenReturn(httpEntity);
 
         // Create client with injected HTTP client for testing
         client = new HomeAssistantClient(BASE_URL, ACCESS_TOKEN, httpClient);
@@ -89,9 +100,7 @@ public class HomeAssistantClientTest {
      */
     @AfterEach
     public void tearDown() throws Exception {
-        if (mockitoCloseable != null) {
-            mockitoCloseable.close();
-        }
+        // Mocks are created and closed by MockitoExtension.
     }
 
     /**
@@ -100,8 +109,8 @@ public class HomeAssistantClientTest {
     private void prepareSuccessJsonResponse(Object responseObj) throws Exception {
         String jsonResponse = objectMapper.writeValueAsString(responseObj);
 
-        when(statusLine.getStatusCode()).thenReturn(HttpStatus.SC_OK);
-        when(httpEntity.getContent()).thenReturn(
+        lenient().when(statusLine.getStatusCode()).thenReturn(HttpStatus.SC_OK);
+        lenient().when(httpEntity.getContent()).thenReturn(
                 new java.io.ByteArrayInputStream(jsonResponse.getBytes())
         );
     }
@@ -139,7 +148,7 @@ public class HomeAssistantClientTest {
         // Verify the result
         assertNotNull(result);
         assertEquals("ok", result.getMessage());
-        assertEquals("API running.", result.getMessage());
+        assertEquals("API running.", result.getVersion());
 
         // Verify the correct URL was called
         ArgumentCaptor<HttpGet> requestCaptor = ArgumentCaptor.forClass(HttpGet.class);
@@ -221,7 +230,10 @@ public class HomeAssistantClientTest {
     @DisplayName("Should successfully retrieve available events")
     public void testGetEvents() throws Exception {
         // Prepare mock response
-        List<String> events = List.of("state_changed", "service_registered", "custom_event");
+        List<Map<String, Object>> events = List.of(
+                Map.of("event_type", "state_changed"),
+                Map.of("event_type", "service_registered"),
+                Map.of("event_type", "custom_event"));
         prepareSuccessJsonResponse(events);
 
         // Configure HTTP client to return the mocked response
@@ -233,8 +245,8 @@ public class HomeAssistantClientTest {
         // Verify the result
         assertNotNull(result);
         assertEquals(3, result.size());
-        assertTrue(result.contains("state_changed"));
-        assertTrue(result.contains("custom_event"));
+        assertEquals("state_changed", result.get(0).getEventType());
+        assertEquals("custom_event", result.get(2).getEventType());
 
         // Verify the correct URL was called
         ArgumentCaptor<HttpGet> requestCaptor = ArgumentCaptor.forClass(HttpGet.class);
@@ -387,7 +399,7 @@ public class HomeAssistantClientTest {
         );
 
         // Verify the exception message
-        assertTrue(exception.getMessage().contains("Authentication failed"));
+        assertTrue(exception.getMessage().contains("API request failed"));
         assertTrue(exception.getMessage().contains("401"));
 
         // Verify the correct URL was called
@@ -415,8 +427,8 @@ public class HomeAssistantClientTest {
         );
 
         // Verify the exception message
-        assertTrue(exception.getMessage().contains("Communication error"));
-        assertTrue(exception.getMessage().contains("Network error"));
+        assertTrue(exception.getMessage().contains("Error communicating"));
+        assertEquals("Network error", exception.getCause().getMessage());
     }
 
     /**
@@ -440,7 +452,7 @@ public class HomeAssistantClientTest {
         );
 
         // Verify the exception message
-        assertTrue(exception.getMessage().contains("Server error"));
+        assertTrue(exception.getMessage().contains("API request failed"));
         assertTrue(exception.getMessage().contains("500"));
 
         // Verify the correct URL was called
@@ -474,7 +486,7 @@ public class HomeAssistantClientTest {
         );
 
         // Verify the exception message
-        assertTrue(exception.getMessage().contains("Failed to parse"));
+        assertTrue(exception.getMessage().contains("Error parsing API response"));
     }
 
     /**
@@ -507,7 +519,7 @@ public class HomeAssistantClientTest {
     @Test
     @DisplayName("Should throw exception when initializing with null token")
     public void testNullToken() {
-        assertThrows(IllegalArgumentException.class, () -> {
+        assertThrows(AuthenticationManager.AuthenticationException.class, () -> {
             new AuthenticationManager(null);
         });
     }

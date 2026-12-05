@@ -103,6 +103,7 @@ public class HomeAssistantClient {
         if (baseUrl == null || baseUrl.trim().isEmpty()) {
             throw new IllegalArgumentException("Base URL cannot be null or empty");
         }
+        validateBaseUrl(baseUrl);
         if (accessToken == null || accessToken.trim().isEmpty()) {
             throw new IllegalArgumentException("Access token cannot be null or empty");
         }
@@ -122,6 +123,27 @@ public class HomeAssistantClient {
         this.objectMapper = new ObjectMapper();
         this.objectMapper.registerModule(module);
         this.executor = Executors.newCachedThreadPool();
+    }
+
+    /**
+     * Rejects a base URL that is not an absolute http(s) URL with a host.
+     *
+     * @throws IllegalArgumentException if the URL is malformed or not http/https
+     */
+    private static void validateBaseUrl(String baseUrl) {
+        URI uri;
+        try {
+            uri = new URI(baseUrl.trim());
+        } catch (URISyntaxException e) {
+            throw new IllegalArgumentException("Base URL is not a valid URL: " + baseUrl, e);
+        }
+        String scheme = uri.getScheme();
+        if (scheme == null || !(scheme.equalsIgnoreCase("http") || scheme.equalsIgnoreCase("https"))) {
+            throw new IllegalArgumentException("Base URL must start with http:// or https://: " + baseUrl);
+        }
+        if (uri.getHost() == null) {
+            throw new IllegalArgumentException("Base URL must contain a host: " + baseUrl);
+        }
     }
 
     /**
