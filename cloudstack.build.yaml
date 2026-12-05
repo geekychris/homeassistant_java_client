@@ -1,0 +1,5 @@
+stack: maven-library
+commands:
+  verify: mvn -B -Dmaven.repo.local="$PWD/.mvn-repo" verify
+environment:
+  env: {TZ: UTC}
